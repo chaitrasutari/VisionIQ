@@ -1,1 +1,95 @@
 # VisionIQ
+
+Real-time object detection served over REST and a WebSocket, with a React
+dashboard that draws boxes on the camera feed and shows rolling analytics.
+
+```
+browser camera ──JPEG frames──> WebSocket ──> detector ──> boxes + labels
+                                                  │
+                                            rolling counts ──> GET /analytics
+```
+
+## What is here
+
+| Part | Where | What it does |
+|---|---|---|
+| API | `app/main.py` | `POST /detect` for one image, `/ws/detect` for a stream, `GET /analytics`, `GET /health` |
+| Detector backends | `app/detectors/` | A transformer backend and a motion backend behind one interface |
+| Analytics | `app/analytics.py` | Counts per label, frames per second and latency over a rolling window |
+| Dashboard | `web/` | React and Vite: camera feed, boxes, live stats |
+| Tests | `tests/` | 13 tests covering the API, the window maths and bad input |
+
+## Run it
+
+The API needs Python 3.10 or newer:
+
+```bash
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+The dashboard needs Node 18 or newer:
+
+```bash
+cd web && npm install && npm run dev   # http://localhost:5173
+```
+
+Or both at once with `docker compose up --build`.
+
+Detect a single image:
+
+```bash
+curl -F file=@frame.jpg "http://localhost:8000/detect?threshold=0.5"
+```
+
+```json
+{
+  "backend": "transformer:hustvl/yolos-tiny",
+  "frame": {"width": 640, "height": 480},
+  "latency_ms": 184.2,
+  "count": 2,
+  "detections": [{"label": "person", "score": 0.97, "box": [34, 51, 220, 470]}]
+}
+```
+
+## Detection backends
+
+Set `VISIONIQ_BACKEND`:
+
+- **`transformer`** — a DETR-family model from Hugging Face, `hustvl/yolos-tiny`
+  by default, which names objects (person, car, dog). The weights are not in
+  this repository and download on first use, so this backend needs network
+  access the first time it runs.
+- **`motion`** — background subtraction with OpenCV. No weights and no
+  download, so it runs anywhere, but it reports *where* something moved rather
+  than *what* it is. Every box is labelled `motion`.
+- **`auto`** (default) — tries the transformer and falls back to motion.
+
+The tests run against the motion backend, so CI needs no model download. The
+accuracy of the transformer backend is whatever the chosen checkpoint reports;
+this repository does not benchmark it, and no accuracy figure here is measured
+on a custom dataset.
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `VISIONIQ_BACKEND` | `auto` | `transformer`, `motion` or `auto` |
+| `VISIONIQ_MODEL` | `hustvl/yolos-tiny` | Hugging Face model id |
+| `VISIONIQ_WINDOW_SECONDS` | `60` | Analytics window |
+| `VISIONIQ_MAX_UPLOAD_BYTES` | `8388608` | Largest accepted image |
+| `VISIONIQ_CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed origins |
+
+## Test
+
+```bash
+VISIONIQ_BACKEND=motion pytest
+```
+
+## Notes and limits
+
+- Frames are sent as base64 JPEGs over the WebSocket, one in flight at a time,
+  so a slow detector cannot build up a backlog of frames.
+- The analytics window lives in memory in one process. Running several workers
+  would need shared storage such as Redis.
+- There is no authentication, so do not expose it to the internet as it is.
