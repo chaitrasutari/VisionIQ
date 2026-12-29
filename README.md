@@ -13,9 +13,11 @@ browser camera ──JPEG frames──> WebSocket ──> detector ──> boxes
 
 ![Frames streaming over the WebSocket with boxes drawn on two moving objects, and live analytics](demo/demo.gif)
 
-*The camera is fed a synthetic scene, and this runs the motion backend, since the
-transformer weights were not reachable from the machine that recorded it. The
-measured numbers are real: 60 frames per second at about 10 ms per frame.*
+*The transformer backend, `hustvl/yolos-tiny`, tracking a person at 99 per cent
+and counting labels as they appear. The camera is fed a recorded clip rather
+than a live one. Measured on two CPU cores: 3.6 frames per second at about
+270 ms per frame — the motion backend manages 60 fps on the same machine but
+only reports where something moved, which is the trade-off between them.*
 
 `Dockerfile.space` builds the API and the dashboard into one container for a
 Hugging Face Space, served on port 7860. Upload an image, which works anywhere,
