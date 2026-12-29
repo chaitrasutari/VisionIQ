@@ -11,13 +11,17 @@ browser camera ──JPEG frames──> WebSocket ──> detector ──> boxes
 
 ## Demo
 
-![Frames streaming over the WebSocket with boxes drawn on two moving objects, and live analytics](demo/demo.gif)
+![Three photographs streamed in turn, with boxes and labels for a cat, cups, spoons, a dining table and a person](demo/demo.gif)
 
-*The transformer backend, `hustvl/yolos-tiny`, tracking a person at 99 per cent
-and counting labels as they appear. The camera is fed a recorded clip rather
-than a live one. Measured on two CPU cores: 3.6 frames per second at about
-270 ms per frame — the motion backend manages 60 fps on the same machine but
-only reports where something moved, which is the trade-off between them.*
+*The transformer backend, `hustvl/yolos-tiny`, on three CC0 photographs in
+`demo/samples/`: a cat, a cafe table and a cameraman. The espresso shot alone
+returns 12 objects at once. Measured on two CPU cores: 3.4 frames per second at
+about 284 ms per frame.*
+
+**Before and after.** `demo/before-after.mp4` runs the same clip through both
+backends side by side. The motion backend manages 47 frames per second at 12 ms
+but labels everything `motion`; the transformer names each object and runs at
+3.5 frames per second at 280 ms. That is the whole trade-off in one frame.
 
 `Dockerfile.space` builds the API and the dashboard into one container for a
 Hugging Face Space, served on port 7860. Upload an image, which works anywhere,
