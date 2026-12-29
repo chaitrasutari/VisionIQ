@@ -18,6 +18,12 @@ browser camera ──JPEG frames──> WebSocket ──> detector ──> boxes
 returns 12 objects at once. Measured on two CPU cores: 3.4 frames per second at
 about 284 ms per frame.*
 
+**Live demo.** The Space runs detection *in your browser* with
+transformers.js: `Xenova/yolos-tiny` quantized to int8, fetched once and cached.
+No frame leaves your machine, and a static Space costs nothing to host. The
+FastAPI service in this repository is the server version of the same thing,
+faster per frame but needing somewhere to run.
+
 **Before and after.** `demo/before-after.mp4` runs the same clip through both
 backends side by side. The motion backend manages 47 frames per second at 12 ms
 but labels everything `motion`; the transformer names each object and runs at

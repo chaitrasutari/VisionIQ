@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Analytics } from "./analytics.js";
+import { backendName, canvasFromImage, detectCanvas, loadDetector } from "./localDetector.js";
+
+// With no server behind it, the page runs detection in the browser instead.
+const LOCAL = import.meta.env.VITE_LOCAL_INFERENCE === "true";
+const localAnalytics = new Analytics(60);
+
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 const WS = API.replace(/^http/, "ws") + "/ws/detect";
 const PALETTE = ["#2563eb", "#db2777", "#16a34a", "#d97706", "#7c3aed", "#0891b2"];
@@ -99,10 +106,13 @@ export default function App() {
   const [analytics, setAnalytics] = useState(null);
   const [threshold, setThreshold] = useState(0.5);
   const [error, setError] = useState(null);
+  const [loadingPercent, setLoadingPercent] = useState(null);
+  const runningRef = useRef(false);
   const thresholdRef = useRef(threshold);
   thresholdRef.current = threshold;
 
   const stop = useCallback(() => {
+    runningRef.current = false;
     socketRef.current?.close();
     socketRef.current = null;
     videoRef.current?.srcObject?.getTracks().forEach((t) => t.stop());
@@ -116,6 +126,15 @@ export default function App() {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true });
       videoRef.current.srcObject = stream;
       await videoRef.current.play();
+      if (LOCAL) {
+        setLoadingPercent(0);
+        await loadDetector(setLoadingPercent);
+        setLoadingPercent(null);
+        runningRef.current = true;
+        setStreaming(true);
+        runLocalLoop();
+        return;
+      }
       const socket = new WebSocket(WS);
       socketRef.current = socket;
       socket.onerror = () => setError("Lost the connection to the API.");
@@ -130,6 +149,37 @@ export default function App() {
       setError(`Could not start the camera: ${err.message}`);
     }
   }, []);
+
+  /** Copy the current video frame into a canvas. */
+  function frameCanvas() {
+    const video = videoRef.current;
+    if (!video?.videoWidth) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    return canvas;
+  }
+
+  /** Detect frame after frame in the browser, one at a time. */
+  async function runLocalLoop() {
+    while (runningRef.current) {
+      const canvas = frameCanvas();
+      if (!canvas) {
+        await new Promise((r) => setTimeout(r, 100));
+        continue;
+      }
+      try {
+        const payload = await detectCanvas(canvas, thresholdRef.current);
+        if (!runningRef.current) return;
+        localAnalytics.record(payload.detections, payload.latency_ms);
+        setResult(payload);
+      } catch (err) {
+        setError(`Detection failed: ${err.message}`);
+        runningRef.current = false;
+      }
+    }
+  }
 
   /** Grab the current video frame as a JPEG and send it. */
   function sendFrame() {
@@ -147,6 +197,24 @@ export default function App() {
   /** Detect on a still image, for visitors without a camera. */
   async function detectImage(file) {
     setError(null);
+    if (LOCAL) {
+      try {
+        setLoadingPercent(0);
+        await loadDetector(setLoadingPercent);
+        setLoadingPercent(null);
+        const image = new Image();
+        image.src = URL.createObjectURL(file);
+        await image.decode();
+        const payload = await detectCanvas(canvasFromImage(image), threshold);
+        localAnalytics.record(payload.detections, payload.latency_ms);
+        stillRef.current = image;
+        setResult(payload);
+      } catch (err) {
+        setLoadingPercent(null);
+        setError(`Could not detect on that image: ${err.message}`);
+      }
+      return;
+    }
     const body = new FormData();
     body.append("file", file);
     try {
@@ -165,6 +233,10 @@ export default function App() {
 
   useEffect(() => {
     const id = setInterval(() => {
+      if (LOCAL) {
+        setAnalytics(localAnalytics.snapshot());
+        return;
+      }
       fetch(`${API}/analytics`).then((r) => r.json()).then(setAnalytics).catch(() => {});
     }, 1000);
     return () => clearInterval(id);
@@ -174,9 +246,20 @@ export default function App() {
     <main>
       <header>
         <h1>VisionIQ</h1>
-        <p>Live object detection, streamed over a WebSocket. Backend: {result?.backend ?? "not connected"}.</p>
+        <p>
+          {LOCAL
+            ? "Live object detection running entirely in your browser. Nothing is uploaded."
+            : "Live object detection, streamed over a WebSocket."}{" "}
+          Backend: {result?.backend ?? (LOCAL ? backendName : "not connected")}.
+        </p>
       </header>
       {error && <p className="error">{error}</p>}
+      {loadingPercent !== null && (
+        <p className="notice">
+          Fetching the model, {loadingPercent}% — this happens once, then the
+          browser caches it.
+        </p>
+      )}
       <div className="controls">
         <button onClick={streaming ? stop : start}>{streaming ? "Stop" : "Start camera"}</button>
         <label className="upload">
