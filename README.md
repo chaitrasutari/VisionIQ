@@ -11,6 +11,12 @@ browser camera ──JPEG frames──> WebSocket ──> detector ──> boxes
 
 ## Demo
 
+![Frames streaming over the WebSocket with boxes drawn on two moving objects, and live analytics](demo/demo.gif)
+
+*The camera is fed a synthetic scene, and this runs the motion backend, since the
+transformer weights were not reachable from the machine that recorded it. The
+measured numbers are real: 60 frames per second at about 10 ms per frame.*
+
 `Dockerfile.space` builds the API and the dashboard into one container for a
 Hugging Face Space, served on port 7860. Upload an image, which works anywhere,
 or press *Start camera* to stream frames over the WebSocket — the camera needs
