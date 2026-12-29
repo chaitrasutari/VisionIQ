@@ -124,3 +124,34 @@ def test_unknown_backend_is_rejected():
 
 def test_motion_backend_can_be_forced():
     assert build_detector("motion").name == "motion"
+
+
+def test_the_dashboard_is_served_when_a_build_is_present(tmp_path, monkeypatch):
+    """The Space serves the built dashboard at / from the same app."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient as Client
+
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<title>VisionIQ</title>")
+    monkeypatch.setenv("VISIONIQ_WEB_DIST", str(dist))
+
+    from app.main import health, mount_dashboard
+
+    application = FastAPI()
+    application.get("/health")(health)
+    mount_dashboard(application)
+    with Client(application) as c:
+        assert "VisionIQ" in c.get("/").text          # the build is served
+        assert c.get("/health").status_code == 200    # routes are not shadowed
+
+
+def test_no_dashboard_mount_without_a_build(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+
+    monkeypatch.setenv("VISIONIQ_WEB_DIST", str(tmp_path / "absent"))
+    from app.main import mount_dashboard
+
+    application = FastAPI()
+    mount_dashboard(application)
+    assert not any(getattr(r, "name", "") == "dashboard" for r in application.routes)

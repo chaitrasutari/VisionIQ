@@ -11,17 +11,22 @@ function colourFor(label, labels) {
 }
 
 /** Draws the video frame and the boxes on top of it. */
-function Overlay({ videoRef, result, labels }) {
+function Overlay({ videoRef, stillRef, result, labels }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const video = videoRef.current;
-    if (!canvas || !video || !video.videoWidth) return;
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+    const still = stillRef?.current;
+    // A still from an upload wins over the camera, so the demo works either way.
+    const source = still ?? video;
+    const width = still ? still.naturalWidth : video?.videoWidth;
+    const height = still ? still.naturalHeight : video?.videoHeight;
+    if (!canvas || !source || !width) return;
+    canvas.width = width;
+    canvas.height = height;
     const ctx = canvas.getContext("2d");
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
     if (!result) return;
     const scaleX = canvas.width / result.frame.width;
     const scaleY = canvas.height / result.frame.height;
@@ -40,7 +45,7 @@ function Overlay({ videoRef, result, labels }) {
       ctx.fillStyle = "#fff";
       ctx.fillText(text, x1 * scaleX + 4, Math.max(0, y1 * scaleY - 17));
     }
-  }, [result, videoRef, labels]);
+  }, [result, videoRef, stillRef, labels]);
 
   return <canvas ref={canvasRef} className="feed" />;
 }
@@ -87,6 +92,7 @@ function Stats({ analytics, result }) {
 
 export default function App() {
   const videoRef = useRef(null);
+  const stillRef = useRef(null);
   const socketRef = useRef(null);
   const [streaming, setStreaming] = useState(false);
   const [result, setResult] = useState(null);
@@ -106,6 +112,7 @@ export default function App() {
   const start = useCallback(async () => {
     setError(null);
     try {
+      stillRef.current = null;
       const stream = await navigator.mediaDevices.getUserMedia({ video: true });
       videoRef.current.srcObject = stream;
       await videoRef.current.play();
@@ -137,6 +144,23 @@ export default function App() {
     socket.send(JSON.stringify({ image, threshold: thresholdRef.current }));
   }
 
+  /** Detect on a still image, for visitors without a camera. */
+  async function detectImage(file) {
+    setError(null);
+    const body = new FormData();
+    body.append("file", file);
+    try {
+      const response = await fetch(`${API}/detect?threshold=${threshold}`, { method: "POST", body });
+      if (!response.ok) throw new Error(`API returned ${response.status}`);
+      const payload = await response.json();
+      const image = new Image();
+      image.onload = () => { stillRef.current = image; setResult(payload); };
+      image.src = URL.createObjectURL(file);
+    } catch (err) {
+      setError(`Could not detect on that image: ${err.message}`);
+    }
+  }
+
   useEffect(() => () => stop(), [stop]);
 
   useEffect(() => {
@@ -155,6 +179,11 @@ export default function App() {
       {error && <p className="error">{error}</p>}
       <div className="controls">
         <button onClick={streaming ? stop : start}>{streaming ? "Stop" : "Start camera"}</button>
+        <label className="upload">
+          Or detect on an image
+          <input type="file" accept="image/*"
+                 onChange={(e) => e.target.files?.[0] && detectImage(e.target.files[0])} />
+        </label>
         <label>
           Confidence: {threshold.toFixed(2)}
           <input type="range" min="0" max="1" step="0.05" value={threshold}
@@ -162,7 +191,7 @@ export default function App() {
         </label>
       </div>
       <video ref={videoRef} playsInline muted hidden />
-      <Overlay videoRef={videoRef} result={result} labels={Object.keys(analytics?.by_label ?? {})} />
+      <Overlay videoRef={videoRef} stillRef={stillRef} result={result} labels={Object.keys(analytics?.by_label ?? {})} />
       <Stats analytics={analytics} result={result} />
     </main>
   );

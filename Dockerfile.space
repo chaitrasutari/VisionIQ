@@ -1,0 +1,32 @@
+# Hugging Face Space image: the API and the built dashboard from one container.
+FROM node:20-slim AS web
+WORKDIR /web
+COPY web/package*.json ./
+RUN npm ci
+COPY web/ ./
+# Same origin on the Space, so the dashboard calls the API with a relative URL.
+ENV VITE_API_URL=""
+RUN npm run build
+
+FROM python:3.11-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libglib2.0-0 libgl1 && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /srv
+COPY requirements.txt .
+# The Space runs the real transformer backend, so these go in too.
+RUN pip install --no-cache-dir -r requirements.txt \
+      "transformers>=4.38" "torch>=2.2" "pillow>=10" --extra-index-url https://download.pytorch.org/whl/cpu
+
+COPY app ./app
+COPY --from=web /web/dist ./web_dist
+
+# Spaces give the container a writable /tmp but not a writable home.
+ENV VISIONIQ_BACKEND=auto \
+    VISIONIQ_WEB_DIST=/srv/web_dist \
+    VISIONIQ_CORS_ORIGINS="" \
+    HF_HOME=/tmp/huggingface \
+    TRANSFORMERS_CACHE=/tmp/huggingface
+
+EXPOSE 7860
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "7860"]

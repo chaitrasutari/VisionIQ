@@ -9,6 +9,25 @@ browser camera ──JPEG frames──> WebSocket ──> detector ──> boxes
                                             rolling counts ──> GET /analytics
 ```
 
+## Demo
+
+![Three photographs streamed in turn, with boxes and labels for a cat, cups, spoons, a dining table and a person](demo/demo.gif)
+
+*The transformer backend, `hustvl/yolos-tiny`, on three CC0 photographs in
+`demo/samples/`: a cat, a cafe table and a cameraman. The espresso shot alone
+returns 12 objects at once. Measured on two CPU cores: 3.4 frames per second at
+about 284 ms per frame.*
+
+**Before and after.** `demo/before-after.mp4` runs the same clip through both
+backends side by side. The motion backend manages 47 frames per second at 12 ms
+but labels everything `motion`; the transformer names each object and runs at
+3.5 frames per second at 280 ms. That is the whole trade-off in one frame.
+
+`Dockerfile.space` builds the API and the dashboard into one container for a
+Hugging Face Space, served on port 7860. Upload an image, which works anywhere,
+or press *Start camera* to stream frames over the WebSocket — the camera needs
+the page open in its own tab, since an embedded frame blocks camera access.
+
 ## What is here
 
 | Part | Where | What it does |
@@ -17,7 +36,8 @@ browser camera ──JPEG frames──> WebSocket ──> detector ──> boxes
 | Detector backends | `app/detectors/` | A transformer backend and a motion backend behind one interface |
 | Analytics | `app/analytics.py` | Counts per label, frames per second and latency over a rolling window |
 | Dashboard | `web/` | React and Vite: camera feed, boxes, live stats |
-| Tests | `tests/` | 13 tests covering the API, the window maths and bad input |
+| Space image | `Dockerfile.space` | Builds the dashboard and serves it beside the API |
+| Tests | `tests/` | 15 tests covering the API, the window maths, bad input and the dashboard mount |
 
 ## Run it
 
@@ -79,6 +99,7 @@ on a custom dataset.
 | `VISIONIQ_WINDOW_SECONDS` | `60` | Analytics window |
 | `VISIONIQ_MAX_UPLOAD_BYTES` | `8388608` | Largest accepted image |
 | `VISIONIQ_CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed origins |
+| `VISIONIQ_WEB_DIST` | `web_dist` | Dashboard build to serve at `/`, if present |
 
 ## Test
 

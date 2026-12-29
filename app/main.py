@@ -6,12 +6,14 @@ import binascii
 import logging
 import os
 import time
+from pathlib import Path
 from contextlib import asynccontextmanager
 
 import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .analytics import Analytics
@@ -94,6 +96,20 @@ def analytics() -> dict:
     return state["analytics"].snapshot()
 
 
+def mount_dashboard(application: FastAPI) -> None:
+    """Serve the built dashboard at / when a build is present.
+
+    The Docker image builds web/ into /srv/web_dist; running the API alone for
+    local development has no build, and then only the API routes exist.
+    """
+    dist = Path(os.getenv("VISIONIQ_WEB_DIST", "web_dist"))
+    if (dist / "index.html").exists():
+        application.mount("/", StaticFiles(directory=dist, html=True), name="dashboard")
+        log.info("Serving the dashboard from %s", dist)
+    else:
+        log.info("No dashboard build at %s; serving the API only", dist)
+
+
 @app.websocket("/ws/detect")
 async def ws_detect(websocket: WebSocket) -> None:
     """Take one JSON frame at a time and answer with its detections.
@@ -115,3 +131,7 @@ async def ws_detect(websocket: WebSocket) -> None:
             await websocket.send_json(run_detection(frame, message.threshold))
     except WebSocketDisconnect:
         log.info("Client disconnected")
+
+
+# Mounting "/" shadows anything declared after it, so this goes last.
+mount_dashboard(app)
